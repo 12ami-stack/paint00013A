@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D四角柱碁盤目（全方向手動回転・拡大版）</title>
+    <style>
+        body { margin: 0; background: #0b0b0b; color: #fff; font-family: sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; overflow: hidden; }
+        h1 { font-size: 1.25rem; margin-bottom: 5px; }
+        .instructions { font-size: 0.85rem; color: #aaa; margin-bottom: 25px; background: rgba(255,255,255,0.08); padding: 12px 20px; border-radius: 12px; text-align: center; line-height: 1.6; }
+        .key { background: #444; padding: 2px 6px; border-radius: 4px; font-family: monospace; border-bottom: 2px solid #222; }
+        #stage { perspective: 1000px; width: 100%; height: 380px; display: flex; justify-content: center; align-items: center; }
+        #prism { width: 200px; height: 200px; position: relative; transform-style: preserve-3d; transition: transform 0.1s ease-out; }
+        .face { position: absolute; width: 200px; height: 200px; display: grid; grid-template-columns: repeat(10, 1fr); gap: 1px; background: rgba(0,0,0,0.5); transform-style: preserve-3d; }
+        .front  { transform: translateZ(100px); }
+        .back   { transform: rotateY(180deg) translateZ(100px); }
+        .left   { transform: rotateY(-90deg) translateZ(100px); }
+        .right  { transform: rotateY(90deg) translateZ(100px); }
+        .panel { width: 100%; height: 100%; background: #333; border-radius: 1px; }
+        #dashboard { width: 450px; margin-top: 25px; display: flex; flex-direction: column; gap: 10px; background: rgba(0,0,0,0.5); padding: 14px; border-radius: 8px; border: 1px solid #222; }
+        .status-row { display: flex; justify-content: space-between; font-size: 0.85rem; font-weight: bold; }
+        .bar-container { width: 100%; height: 5px; background: #222; border-radius: 2px; overflow: hidden; margin-top: 4px; }
+        .bar { height: 100%; width: 50%; transition: width 0.05s ease; }
+    </style>
+</head>
+<body>
+
+    <h1>マルチフィジックス計算：全方向回転3D四角柱</h1>
+    <div class="instructions">
+        <span class="key">◀</span> <span class="key">▶</span> 左右：**形状・質感** / <span class="key">▲</span> <span class="key">▼</span> 上下：**温度**<br>
+        <span class="key">1</span> , <span class="key">2</span> : **左右回転** / <span class="key">3</span> , <span class="key">4</span> : **上下回転** / <span class="key">Space</span> : **拡大** / <span class="key">Enter</span> : **拡大リセット**
+    </div>
+
+    <div id="stage">
+        <div id="prism">
+            <div class="face front"></div><div class="face back"></div><div class="face left"></div><div class="face right"></div>
+        </div>
+    </div>
+
+    <div id="dashboard">
+        <div>
+            <div class="status-row"><span>木 (WOOD)</span><span id="angle-txt">X: -20° Y: 35° / 拡大: 1.0x</span><span>金属 (METAL)</span></div>
+            <div class="bar-container"><div id="shape-bar" class="bar" style="background: linear-gradient(90deg, #8a5a36, #00ffd5);"></div></div>
+        </div>
+        <div>
+            <div class="status-row"><span>常温 (COOL)</span><span id="temp-txt">温度: 25℃</span><span>高温 (HOT)</span></div>
+            <div class="bar-container"><div id="temp-bar" class="bar" style="background: linear-gradient(90deg, #00a2ff, #ff3300);"></div></div>
+        </div>
+    </div>
+
+    <script>
+        const prism = document.getElementById('prism'), faces = document.querySelectorAll('.face'), shapeBar = document.getElementById('shape-bar'), tempBar = document.getElementById('temp-bar'), tempTxt = document.getElementById('temp-txt'), angleTxt = document.getElementById('angle-txt');
+        let materialMix = 0.5, temperature = 0.0, angleX = -20, angleY = 35, scaleModel = 1.0, allPanels = []; // angleX（上下回転）変数を追加
+
+        // 1. 4つの側面に合計400個の碁盤目パネルを自動生成して格納
+        faces.forEach(face => { for(let i=0; i<100; i++) { const p = document.createElement('div'); p.classList.add('panel'); face.appendChild(p); allPanels.push(p); } });
+
+        // 2. 物理立体レンダリング計算式（上下回転角 angleX もパースに組み込み）
+        function render() {
+            // rotateX と rotateY の両方をキーボードから完全操作
+            prism.style.transform = `rotateX(${angleX}deg) rotateY(${angleY}deg) scale3d(${scaleModel}, ${scaleModel}, ${scaleModel})`;
+            angleTxt.textContent = `X: ${angleX}° Y: ${angleY}° / 拡大: ${scaleModel.toFixed(1)}x`;
+            const celsius = Math.floor(25 + temperature * 1500); tempTxt.textContent = `温度: ${celsius}℃`;
+            tempTxt.style.color = temperature > 0.6 ? '#ff3300' : '#fff'; shapeBar.style.width = (materialMix * 100) + '%'; tempBar.style.width = (temperature * 100) + '%';
+
+            allPanels.forEach((panel, index) => {
+                const faceIndex = Math.floor(index / 100), pIndex = index % 100, x = pIndex % 10, y = Math.floor(pIndex / 10);
+                const positionFactor = (x + y + (faceIndex * 3)) / 27;
+                const currentMix = Math.min(1, Math.max(0, materialMix + (positionFactor * 0.5 - 0.25)));
+
+                // 擬似ライティング計算
+                const specLight = Math.max(0, 1 - (Math.sqrt(Math.pow(x - 4.5, 2) + Math.pow(y - 4.5, 2)) / 8));
+
+                // 常温ベース（金属：青光沢 / 木：マット茶）
+                let mR = 30 + Math.floor(specLight * 150), mG = 160 + Math.floor(specLight * 90), mB = 200 + Math.floor(specLight * 55);
+                let wR = 110 + Math.floor(specLight * 30), wG = 65 + Math.floor(specLight * 15), wB = 35 + Math.floor(specLight * 5);
+
+                // 超高温による変異（金属：マグマ / 木：黒焦げ）
+                if (temperature > 0.0) {
+                    const meltR = Math.floor(255 * temperature), meltG = Math.floor(120 * Math.pow(temperature, 2)), meltB = Math.floor(30 * Math.pow(temperature, 3));
+                    mR = Math.floor(mR * (1 - temperature) + meltR * temperature); mG = Math.floor(mG * (1 - temperature) + meltG * temperature); mB = Math.floor(mB * (1 - temperature) + meltB * temperature);
+                    wR = Math.floor(wR * (1 - temperature * 1.2)); wG = Math.floor(wG * (1 - temperature * 1.5)); wB = Math.floor(wB * (1 - temperature * 2.0));
+                }
+
+                // 最終的なRGB色の合成
+                const fR = Math.min(255, Math.max(0, Math.floor(mR * currentMix + wR * (1 - currentMix))));
+                const fG = Math.min(255, Math.max(0, Math.floor(mG * currentMix + wG * (1 - currentMix))));
+                const fB = Math.min(255, Math.max(0, Math.floor(mB * currentMix + wB * (1 - currentMix))));
+                const shadow = currentMix > 0.5 ? Math.floor(specLight * 15 * (1 - temperature)) : 0;
+
+                panel.style.background = `rgb(${fR}, ${fG}, ${fB})`;
+                panel.style.boxShadow = `inset ${shadow}px ${shadow}px ${shadow}px rgba(255,255,255,0.4)`;
+            });
+        }
+
+        // キーボード入力イベントの処理
+        window.addEventListener('keydown', (e) => {
+            if (e.key === 'ArrowLeft') materialMix = Math.max(0, materialMix - 0.05);
+            else if (e.key === 'ArrowRight') materialMix = Math.min(1, materialMix + 0.05);
+            else if (e.key === 'ArrowUp') { temperature = Math.min(1.0, temperature + 0.05); e.preventDefault(); }
+            else if (e.key === 'ArrowDown') { temperature = Math.max(0.0, temperature - 0.05); e.preventDefault(); }
+            else if (e.key === '1') angleY = (angleY - 5) % 360; // 左回転
+            else if (e.key === '2') angleY = (angleY + 5) % 360; // 右回転
+            else if (e.key === '3') angleX = Math.min(85, angleX + 5);  // 3キーで上向き回転（最大85度で見下ろし）
+            else if (e.key === '4') angleX = Math.max(-85, angleX - 5); // 4キーで下向き回転（最小-85度で見上げ）
+            else if (e.key === ' ' || e.code === 'Space') { scaleModel = Math.min(2.5, scaleModel + 0.15); e.preventDefault(); }
+            else if (e.key === 'Enter') { scaleModel = 1.0; e.preventDefault(); }
+            render();
+        });
+
+        render();
+    </script>
+</body>
+</html>
